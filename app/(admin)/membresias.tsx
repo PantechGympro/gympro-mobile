@@ -38,8 +38,9 @@ interface TipoMembresia {
   id_membresia?:  number;
   nombre:         string;
   precio:         number;
-  duracion_dias?:  number;
   duracion_meses?: number;
+  unidad_duracion?: 'dias' | 'semanas' | 'meses';
+  etiqueta_duracion?: string;
   descripcion?:   string;
   /** Desde la migración 013 la API lo devuelve como lista. */
   beneficios?:    string[] | string | null;
@@ -50,9 +51,16 @@ interface TipoMembresia {
   activo?:        boolean;
 }
 
+const UNIDAD_CHIP_LABEL: Record<'meses' | 'semanas' | 'dias', string> = {
+  meses: 'Meses', semanas: 'Semanas', dias: 'Día (visita)',
+};
+const UNIDAD_LABEL: Record<'meses' | 'semanas' | 'dias', string> = {
+  meses: 'meses', semanas: 'semanas', dias: 'días',
+};
+
 function duracionLabel(m: TipoMembresia): string | null {
+  if (m.etiqueta_duracion) return m.etiqueta_duracion;
   if (m.duracion_meses) return `${m.duracion_meses} ${m.duracion_meses === 1 ? 'mes' : 'meses'}`;
-  if (m.duracion_dias)  return `${m.duracion_dias} días`;
   return null;
 }
 
@@ -91,6 +99,7 @@ interface FormMembresia {
   nombre:         string;
   precio:         string;
   duracion_meses: string;
+  unidad_duracion: 'dias' | 'semanas' | 'meses';
   descripcion:    string;
   /** Un beneficio por renglón. */
   beneficios:     string;
@@ -99,7 +108,7 @@ interface FormMembresia {
 }
 
 const FORM_VACIO: FormMembresia = {
-  nombre: '', precio: '', duracion_meses: '1', descripcion: '',
+  nombre: '', precio: '', duracion_meses: '1', unidad_duracion: 'meses', descripcion: '',
   beneficios: '', esPromocion: false, fechaFinPromo: '',
 };
 
@@ -149,6 +158,7 @@ export default function MembresiasScreen() {
       nombre:         toStr(m.nombre),
       precio:         String(m.precio ?? ''),
       duracion_meses: String(m.duracion_meses ?? 1),
+      unidad_duracion: m.unidad_duracion ?? 'meses',
       descripcion:    toStr(m.descripcion),
       beneficios:     beneficiosList(m).join('\n'),
       esPromocion:    !!m.fecha_fin_promo,
@@ -170,7 +180,7 @@ export default function MembresiasScreen() {
     }
     const duracion = Number.parseInt(form.duracion_meses || '1', 10);
     if (!Number.isFinite(duracion) || duracion < 1) {
-      Alert.alert('Duración inválida', 'La duración debe ser de al menos un mes.');
+      Alert.alert('Duración inválida', 'La duración debe ser de al menos 1.');
       return;
     }
     if (form.esPromocion && !aISO(form.fechaFinPromo)) {
@@ -184,6 +194,7 @@ export default function MembresiasScreen() {
         nombre,
         precio,
         duracion_meses: duracion,
+        unidad_duracion: form.unidad_duracion,
         descripcion:    form.descripcion.trim(),
         // La API normaliza la lista: quita vacíos y duplicados.
         beneficios:     form.beneficios.split('\n').map((b) => b.trim()).filter(Boolean),
@@ -422,7 +433,7 @@ export default function MembresiasScreen() {
                   />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.campoLabel}>Duración (meses)</Text>
+                  <Text style={styles.campoLabel}>Duración</Text>
                   <TextInput
                     style={styles.campo}
                     value={form.duracion_meses}
@@ -430,9 +441,37 @@ export default function MembresiasScreen() {
                     placeholder="1"
                     placeholderTextColor={colors.textMuted}
                     keyboardType="number-pad"
-                    accessibilityLabel="Duración en meses"
+                    accessibilityLabel={`Duración en ${UNIDAD_LABEL[form.unidad_duracion]}`}
                   />
                 </View>
+              </View>
+
+              <Text style={styles.campoLabel}>Unidad de la duración</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+                {(['meses', 'semanas', 'dias'] as const).map((u) => {
+                  const activo = form.unidad_duracion === u;
+                  return (
+                    <TouchableOpacity
+                      key={u}
+                      onPress={() => setForm((f) => ({ ...f, unidad_duracion: u }))}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: activo }}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 9,
+                        borderRadius: 10,
+                        alignItems: 'center',
+                        borderWidth: 1.5,
+                        borderColor: activo ? colors.accent : colors.border,
+                        backgroundColor: activo ? colors.accentBg : colors.inputBg,
+                      }}
+                    >
+                      <Text style={{ fontSize: 13, fontWeight: '600', color: activo ? colors.accent : colors.textMuted }}>
+                        {UNIDAD_CHIP_LABEL[u]}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
 
               <Text style={styles.campoLabel}>Descripción</Text>
