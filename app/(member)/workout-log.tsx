@@ -19,13 +19,13 @@ import { toArray } from '../../utils/format';
 import LoadingSpinner from '../../components/ui/LoadingSpinner';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
-import { convertirPeso, repartirPorSerie } from '../../utils/peso';
+import { convertirPeso, repartirPorSerie, pesoTotalLista } from '../../utils/peso';
 import api from '../../services/api';
 
 type Serie = { repeticiones: string; peso: string };
-type Exercise = { nombre: string; grupo?: string; unidad?: string; series: Serie[] };
+type Exercise = { nombre: string; grupo?: string; unidad?: string; modoCarga?: string; pesoBarra?: string; series: Serie[] };
 
-interface RoutineEx { nombre: string; series?: string | number; reps?: string | number; peso?: string | number; grupo?: string; unidad?: string }
+interface RoutineEx { nombre: string; series?: string | number; reps?: string | number; peso?: string | number; grupo?: string; unidad?: string; modoCarga?: string; pesoBarra?: string }
 interface RoutineDay { id: string; dia?: string; grupo?: string; ejercicios: RoutineEx[] }
 interface Routine {
   id: string; nombre: string; activa?: boolean; duracion_minutos?: number; dias: RoutineDay[];
@@ -102,7 +102,9 @@ const indiceDeHoy = (dias?: RoutineDay[]): number => {
 // asignada no caen todos en el cajón "General".
 const exercisesFromDay = (day?: RoutineDay | null): Exercise[] =>
   (day?.ejercicios || []).filter(e => e.nombre).map(e => ({
-    nombre: e.nombre, grupo: e.grupo || day?.grupo || '', unidad: e.unidad || 'kg', series: seriesFrom(e),
+    nombre: e.nombre, grupo: e.grupo || day?.grupo || '', unidad: e.unidad || 'kg',
+    modoCarga: e.modoCarga || 'total', pesoBarra: e.pesoBarra || '',
+    series: seriesFrom(e),
   }));
 
 // Interpreta valores multivalor ("7,7,7" / "10,20,30") y convierte lb a kg.
@@ -110,9 +112,13 @@ const LB_A_KG = 0.453592;
 const nums = (v?: string) => String(v ?? '').replace(/;/g, ',').split(',')
   .map(p => { const m = p.match(/-?\d*\.?\d+/); return m ? parseFloat(m[0]) : null; })
   .filter((n): n is number => n != null && !isNaN(n));
-const setVolumen = (s: Serie, unidad?: string) => {
+const setVolumen = (s: Serie, ex?: Exercise) => {
+  const unidad = ex?.unidad || 'kg';
+  // El volumen se calcula sobre el peso TOTAL real: si el ejercicio es "por
+  // lado", contar solo lo anotado subestimaría bastante el volumen/calorías.
+  const pesoTotal = pesoTotalLista(s.peso, ex?.modoCarga, ex?.pesoBarra, unidad);
   const r = nums(s.repeticiones);
-  const p = nums(s.peso).map(x => x * (String(unidad).toLowerCase().startsWith('lb') ? LB_A_KG : 1));
+  const p = nums(pesoTotal).map(x => x * (unidad.toLowerCase().startsWith('lb') ? LB_A_KG : 1));
   if (!r.length || !p.length) return 0;
   if (r.length === p.length) return r.reduce((a, x, i) => a + x * p[i], 0);
   return r.reduce((a, x) => a + x, 0) * (p.reduce((a, x) => a + x, 0) / p.length);
@@ -185,16 +191,18 @@ function WorkoutLogScreen() {
   const toggleUnit = (i: number) => setExercises(xs => xs.map((x, idx) => {
     if (idx !== i) return x;
     const nuevaUnidad = x.unidad === 'lb' ? 'kg' : 'lb';
-    // Convierte el peso ya capturado en cada serie, no solo la etiqueta.
+    // Convierte el peso ya capturado en cada serie (y el de la barra, si
+    // hay uno explícito), no solo la etiqueta.
     const series = x.series.map(s => ({
       ...s,
       peso: s.peso === '' ? s.peso : String(convertirPeso(parseFloat(s.peso), x.unidad, nuevaUnidad)),
     }));
-    return { ...x, unidad: nuevaUnidad, series };
+    const pesoBarra = x.pesoBarra ? String(convertirPeso(parseFloat(x.pesoBarra), x.unidad, nuevaUnidad)) : x.pesoBarra;
+    return { ...x, unidad: nuevaUnidad, series, pesoBarra };
   }));
 
   const volumen = exercises.reduce((acc, ex) =>
-    acc + ex.series.reduce((a, s) => a + setVolumen(s, ex.unidad), 0), 0);
+    acc + ex.series.reduce((a, s) => a + setVolumen(s, ex), 0), 0);
 
   const save = useCallback(async () => {
     if (!selectedRoutine || !selectedDay) { Alert.alert('Falta', 'Selecciona una rutina y un día.'); return; }
@@ -203,6 +211,8 @@ function WorkoutLogScreen() {
         nombre: ex.nombre,
         grupo: ex.grupo || undefined,
         unidad: ex.unidad || 'kg',
+        modoCarga: ex.modoCarga || 'total',
+        pesoBarra: ex.pesoBarra || '',
         series: ex.series.filter(s => (s.repeticiones ?? '') !== '' || (s.peso ?? '') !== '')
           .map(s => ({ repeticiones: String(s.repeticiones ?? ''), peso: String(s.peso ?? ''), unidad: ex.unidad || 'kg' })),
       }))
@@ -324,7 +334,7 @@ function WorkoutLogScreen() {
                       <View style={styles.serieHead}>
                         <Text style={[styles.serieHeadTxt, { width: 24 }]}>#</Text>
                         <Text style={[styles.serieHeadTxt, { flex: 1 }]}>Reps</Text>
-                        <Text style={[styles.serieHeadTxt, { flex: 1 }]}>Peso ({ex.unidad || 'kg'})</Text>
+                        <Text style={[styles.serieHeadTxt, { flex: 1 }]}>Peso ({ex.unidad || 'kg'}{ex.modoCarga === 'por_lado' ? ', por lado' : ''})</Text>
                         <View style={{ width: 26 }} />
                       </View>
                       {ex.series.map((s, si) => (
@@ -339,6 +349,11 @@ function WorkoutLogScreen() {
                           </TouchableOpacity>
                         </View>
                       ))}
+                      {ex.modoCarga === 'por_lado' && ex.series.some(s => s.peso) && (
+                        <Text style={styles.totalPorLadoTxt}>
+                          Total real (2× + barra): {ex.series.map(s => s.peso ? pesoTotalLista(s.peso, ex.modoCarga, ex.pesoBarra, ex.unidad) : '—').join(', ')} {ex.unidad || 'kg'}
+                        </Text>
+                      )}
                       <TouchableOpacity onPress={() => addSerie(i)} style={styles.addSerie}>
                         <Ionicons name="add" size={15} color={colors.accent} />
                         <Text style={styles.addSerieTxt}>Agregar serie</Text>
@@ -438,6 +453,7 @@ function make_styles(colors: ReturnType<typeof useColors>, fs = 1) {
     unitBtnTxt: { color: colors.accent, fontSize: 12 * fs, fontWeight: '700' },
     serieHead: { flexDirection: 'row', gap: 8, paddingHorizontal: 2, marginBottom: 2 },
     serieHeadTxt: { color: colors.textMuted, fontSize: 11 * fs, fontWeight: '600' },
+    totalPorLadoTxt: { color: colors.textMuted, fontSize: 10.5 * fs, marginTop: 2, marginBottom: 4 },
     serieRow: { flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 6 },
     serieNum: { width: 24, textAlign: 'center', color: colors.accent, fontWeight: '700', fontSize: 13 * fs },
     addSerie: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 },

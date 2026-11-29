@@ -56,3 +56,51 @@ export function repartirPorSerie(valor: string | number | null | undefined, n: n
   if (partes.length === 0) return Array.from({ length: total }, () => '');
   return Array.from({ length: total }, (_, i) => partes[Math.min(i, partes.length - 1)]);
 }
+
+/**
+ * "Modo de carga": en algunos ejercicios (mancuernas, máquinas, discos
+ * por lado de una barra) el peso anotado puede ser el TOTAL que se
+ * levanta, o solo lo que se carga POR LADO de una barra -- en cuyo caso
+ * el total real es (peso_por_lado x 2) + peso de la barra. "20 por
+ * lado" con barra de 20kg son en realidad 60kg totales, no 20.
+ */
+export const MODO_CARGA_TOTAL    = 'total';
+export const MODO_CARGA_POR_LADO = 'por_lado';
+
+// Barra olimpica estandar: 20kg (gimnasios en kg) o 45lb (convencion
+// usual en gimnasios que miden en libras; no es la conversion exacta de
+// 20kg, es el estandar real de esas barras).
+export const BARRA_DEFAULT_KG = 20;
+export const BARRA_DEFAULT_LB = 45;
+
+export function pesoBarraPorDefecto(unidad?: string | null): number {
+  return esLb(unidad) ? BARRA_DEFAULT_LB : BARRA_DEFAULT_KG;
+}
+
+/**
+ * Valor o lista ya resuelta a TOTAL real, segun el modo de carga. En
+ * modo "total" (o ausente) se devuelve tal cual; en "por_lado" cada
+ * valor se multiplica por 2 y se le suma el peso de la barra (el
+ * indicado, o el de por defecto segun unidad).
+ */
+export function pesoTotalLista(
+  valor?: string | null,
+  modoCarga?: string | null,
+  pesoBarra?: string | null,
+  unidad?: string | null,
+): string {
+  if (valor === null || valor === undefined || valor === '') return valor ?? '';
+  if (modoCarga !== MODO_CARGA_POR_LADO) return valor;
+  const barraNum = parseFloat(String(pesoBarra));
+  const barra = Number.isNaN(barraNum) ? pesoBarraPorDefecto(unidad) : barraNum;
+  return String(valor)
+    .split(',')
+    .map((tok) => {
+      const t = tok.trim();
+      if (t === '') return t;
+      const n = parseFloat(t);
+      if (Number.isNaN(n)) return t;
+      return String(redondear1(n * 2 + barra));
+    })
+    .join(',');
+}

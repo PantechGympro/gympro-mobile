@@ -29,7 +29,10 @@ import { useColors, useFontScale } from '../../hooks/useColors';
 import { ENDPOINTS } from '../../constants/Api';
 import { useFetch } from '../../hooks/useFetch';
 import { toArray, toStr } from '../../utils/format';
-import { convertirListaPeso, equivalenciaPeso } from '../../utils/peso';
+import {
+  convertirListaPeso, convertirPeso, equivalenciaPeso, pesoTotalLista,
+  pesoBarraPorDefecto, MODO_CARGA_POR_LADO, MODO_CARGA_TOTAL,
+} from '../../utils/peso';
 import api from '../../services/api';
 
 const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
@@ -52,6 +55,10 @@ interface EjercicioDia {
   reps:         string;
   peso:         string;
   unidad:       string;
+  // modoCarga: "total" (el peso ya es lo que se levanta) o "por_lado" (lo
+  // cargado a cada lado de una barra; el total real suma la barra).
+  modoCarga:    string;
+  pesoBarra:    string;
   muscleGroup:  string;
 }
 
@@ -129,6 +136,8 @@ export default function FormularioRutina({ visible, onClose, onGuardado }: Props
         reps:        toStr(ej.repeticiones, '12'),
         peso:        '',
         unidad:      d.exercises[d.exercises.length - 1]?.unidad || 'kg',
+        modoCarga:   d.exercises[d.exercises.length - 1]?.modoCarga || MODO_CARGA_TOTAL,
+        pesoBarra:   d.exercises[d.exercises.length - 1]?.pesoBarra || '',
         // El grupo muscular se define por ejercicio (un día puede trabajar
         // varios grupos): se parte del grupo propio del ejercicio en la
         // biblioteca y, si no tiene, del último ejercicio agregado a este
@@ -343,10 +352,12 @@ export default function FormularioRutina({ visible, onClose, onGuardado }: Props
                         <TouchableOpacity
                           onPress={() => {
                             const nuevaUnidad = ej.unidad === 'lb' ? 'kg' : 'lb';
-                            // Convierte el/los valor(es) de peso ya cargados, no
-                            // solo la etiqueta, para que el número siga
-                            // representando la misma carga real.
+                            // Convierte el/los valor(es) de peso (y el de la
+                            // barra, si hay uno explícito), no solo la
+                            // etiqueta, para que el número siga representando
+                            // la misma carga real.
                             editarEjercicio(iDia, iEj, 'peso', convertirListaPeso(ej.peso, ej.unidad || 'kg', nuevaUnidad));
+                            if (ej.pesoBarra) editarEjercicio(iDia, iEj, 'pesoBarra', String(convertirPeso(parseFloat(ej.pesoBarra), ej.unidad || 'kg', nuevaUnidad)));
                             editarEjercicio(iDia, iEj, 'unidad', nuevaUnidad);
                           }}
                           style={styles.unidadBtn}
@@ -355,10 +366,26 @@ export default function FormularioRutina({ visible, onClose, onGuardado }: Props
                         >
                           <Text style={styles.unidadBtnTxt}>{ej.unidad || 'kg'}</Text>
                         </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => editarEjercicio(iDia, iEj, 'modoCarga', ej.modoCarga === MODO_CARGA_POR_LADO ? MODO_CARGA_TOTAL : MODO_CARGA_POR_LADO)}
+                          style={styles.unidadBtn}
+                          accessibilityLabel="¿El peso es el total, o lo que se carga de cada lado de una barra?"
+                          accessibilityRole="button"
+                        >
+                          <Text style={styles.unidadBtnTxt}>{ej.modoCarga === MODO_CARGA_POR_LADO ? 'Por lado' : 'Total'}</Text>
+                        </TouchableOpacity>
                       </View>
+                      {ej.modoCarga === MODO_CARGA_POR_LADO && (
+                        <CampoMini
+                          etiqueta={`Barra (${pesoBarraPorDefecto(ej.unidad)})`} valor={ej.pesoBarra} styles={styles} colors={colors}
+                          onChange={(v) => editarEjercicio(iDia, iEj, 'pesoBarra', v.replace(/[^0-9.]/g, ''))}
+                        />
+                      )}
                       {!!ej.peso && (
                         <Text style={styles.equivalenciaTxt}>
-                          ≈ {equivalenciaPeso(ej.peso, ej.unidad || 'kg')} {ej.unidad === 'lb' ? 'kg' : 'lb'}
+                          {ej.modoCarga === MODO_CARGA_POR_LADO
+                            ? `Total: ${pesoTotalLista(ej.peso, ej.modoCarga, ej.pesoBarra, ej.unidad)} ${ej.unidad || 'kg'}`
+                            : `≈ ${equivalenciaPeso(ej.peso, ej.unidad || 'kg')} ${ej.unidad === 'lb' ? 'kg' : 'lb'}`}
                         </Text>
                       )}
                       <View style={styles.chips}>
