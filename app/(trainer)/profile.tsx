@@ -23,7 +23,7 @@ import Card from '../../components/ui/Card';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import api from '../../services/api';
-import { elegirDocumento, esPdf } from '../../services/media';
+import { elegirDocumento, elegirFoto, esPdf } from '../../services/media';
 import VisorCertificado from '../../components/usuarios/VisorCertificado';
 
 /** Certificación tal como la guarda y devuelve la API. */
@@ -35,6 +35,12 @@ interface Certificacion {
   /** Documento escaneado en data URL (PDF o imagen). */
   archivo?: string;
   nombre_archivo?: string;
+  /**
+   * Fix 9: "pendiente" hasta que un Administrador/Propietario la valida
+   * desde el panel web de Staff -- el entrenador no puede autoaprobarse,
+   * así que aquí solo se muestra, nunca se edita.
+   */
+  estado?: 'pendiente' | 'aprobada' | 'rechazada';
 }
 
 interface TrainerProfile {
@@ -83,6 +89,7 @@ export default function TrainerProfileScreen() {
   const [bio,            setBio]            = useState('');
   const [certifications, setCertifications] = useState<Certificacion[]>([]);
   const [verCert, setVerCert] = useState<Certificacion | null>(null);
+  const [photo, setPhoto] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
     if (profile) {
@@ -93,8 +100,21 @@ export default function TrainerProfileScreen() {
       setSpecialization(toStr(profile.specialization));
       setBio(toStr(profile.bio));
       setCertifications(toArray<Certificacion>(profile.certifications));
+      setPhoto(profile.photo ?? null);
     }
   }, [profile]);
+
+  // Foto de perfil (Fix 8): antes solo se mostraba la que ya traía la app
+  // móvil -- no había forma de cambiarla ni de ponerle una por primera vez
+  // desde aquí.
+  const cambiarFoto = async () => {
+    const r = await elegirFoto();
+    if (!r.ok) {
+      if (r.error) Alert.alert('No se pudo cambiar la foto', r.error);
+      return;
+    }
+    setPhoto(r.dataUrl);
+  };
 
   // ── Certificaciones ───────────────────────────────────────────────────────
   const agregarCert = () =>
@@ -138,6 +158,7 @@ export default function TrainerProfileScreen() {
         }));
       await api.put(ENDPOINTS.TRAINER_PROFILE, {
         name, email, phone, address, specialization, bio, certifications: certs,
+        photo,
       });
       setEditing(false);
       refetch();
@@ -170,11 +191,24 @@ export default function TrainerProfileScreen() {
     >
       {/* Hero */}
       <View style={[styles.hero, { paddingTop: insets.top + 20 }]}>
-        {profile?.photo && profile.photo.startsWith('data:image') ? (
-          <Image source={{ uri: profile.photo }} style={styles.avatarImg} resizeMode="cover" />
-        ) : (
-          <View style={styles.avatar}><Text style={styles.initials}>{initials}</Text></View>
-        )}
+        <TouchableOpacity
+          activeOpacity={editing ? 0.75 : 1}
+          onPress={editing ? cambiarFoto : undefined}
+          accessibilityRole={editing ? 'button' : 'image'}
+          accessibilityLabel={editing ? 'Cambiar foto de perfil' : 'Foto de perfil'}
+          style={styles.avatarWrap}
+        >
+          {photo && photo.startsWith('data:image') ? (
+            <Image source={{ uri: photo }} style={styles.avatarImg} resizeMode="cover" />
+          ) : (
+            <View style={styles.avatar}><Text style={styles.initials}>{initials}</Text></View>
+          )}
+          {editing && (
+            <View style={styles.avatarEditBadge}>
+              <Ionicons name="camera" size={14} color={colors.onAccent} />
+            </View>
+          )}
+        </TouchableOpacity>
         <Text style={styles.name}>{displayName}</Text>
         {/* La insignia mide lo que su texto; sin contenedor centrado se alinea
             a la izquierda mientras el nombre va centrado. */}
@@ -329,7 +363,16 @@ export default function TrainerProfileScreen() {
                       <Ionicons name="ribbon-outline" size={16} color={colors.accent} />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.certNombre}>{toStr(c.nombre)}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <Text style={styles.certNombre}>{toStr(c.nombre)}</Text>
+                        {/* Fix 9: estado de solo lectura -- el entrenador no
+                            puede autoaprobarse, lo valida un Administrador/
+                            Propietario desde el panel web de Staff. */}
+                        <Badge
+                          label={c.estado === 'aprobada' ? 'Aprobada' : c.estado === 'rechazada' ? 'Rechazada' : 'Pendiente'}
+                          color={c.estado === 'aprobada' ? 'success' : c.estado === 'rechazada' ? 'error' : 'warning'}
+                        />
+                      </View>
                       <Text style={styles.certMeta}>
                         {[toStr(c.emisor), toStr(c.anio)].filter(Boolean).join(' · ') || '—'}
                       </Text>
@@ -485,8 +528,14 @@ function make_styles(colors: ReturnType<typeof useColors>, fs = 1) {
   archivoNombre: { color: colors.text, fontSize: 12 * fs, flex: 1, fontWeight: '600' },
 
   hero:    { alignItems: 'center', paddingBottom: 24, paddingHorizontal: 24, gap: 6, backgroundColor: colors.heroTop },
-  avatar:  { width: 80, height: 80, borderRadius: 24, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
-  avatarImg: { width: 80, height: 80, borderRadius: 24, backgroundColor: colors.surface, marginBottom: 4 },
+  avatarWrap: { marginBottom: 4, position: 'relative' },
+  avatar:  { width: 80, height: 80, borderRadius: 24, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  avatarImg: { width: 80, height: 80, borderRadius: 24, backgroundColor: colors.surface },
+  avatarEditBadge: {
+    position: 'absolute', bottom: -2, right: -2, width: 26, height: 26, borderRadius: 13,
+    backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 2, borderColor: colors.heroTop,
+  },
   initials:{ color: colors.onAccent, fontSize: 30 * fs, fontWeight: '800' },
   name:    { color: colors.text, fontSize: 22 * fs, fontWeight: '700', textAlign: 'center' },
   rolCentrado: { alignSelf: 'center' },
