@@ -29,6 +29,7 @@ import { useColors, useFontScale } from '../../hooks/useColors';
 import { ENDPOINTS } from '../../constants/Api';
 import { useFetch } from '../../hooks/useFetch';
 import { toArray, toStr } from '../../utils/format';
+import { convertirListaPeso, equivalenciaPeso } from '../../utils/peso';
 import api from '../../services/api';
 
 const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
@@ -50,6 +51,7 @@ interface EjercicioDia {
   sets:         string;
   reps:         string;
   peso:         string;
+  unidad:       string;
   muscleGroup:  string;
 }
 
@@ -106,9 +108,12 @@ export default function FormularioRutina({ visible, onClose, onGuardado }: Props
     setDias((prev) => prev.filter((_, idx) => idx !== i));
   };
 
-  const cambiarGrupoDia = (i: number, grupo: string) => {
-    setDias((prev) => prev.map((d, idx) =>
-      idx === i ? { ...d, muscleGroup: d.muscleGroup === grupo ? '' : grupo } : d));
+  /** Resumen de solo lectura: grupos musculares distintos entre los
+   *  ejercicios de un día, en el orden en que aparecen. */
+  const diaGruposResumen = (dia: DiaRutina) => {
+    const vistos: string[] = [];
+    dia.exercises.forEach((e) => { if (e.muscleGroup && !vistos.includes(e.muscleGroup)) vistos.push(e.muscleGroup); });
+    return vistos.join(', ');
   };
 
   /** Añade un ejercicio de la biblioteca al día abierto. */
@@ -123,7 +128,12 @@ export default function FormularioRutina({ visible, onClose, onGuardado }: Props
         sets:        ej.series ? String(ej.series) : '3',
         reps:        toStr(ej.repeticiones, '12'),
         peso:        '',
-        muscleGroup: toStr(ej.grupo_muscular) || d.muscleGroup,
+        unidad:      d.exercises[d.exercises.length - 1]?.unidad || 'kg',
+        // El grupo muscular se define por ejercicio (un día puede trabajar
+        // varios grupos): se parte del grupo propio del ejercicio en la
+        // biblioteca y, si no tiene, del último ejercicio agregado a este
+        // día — siempre editable con los chips de abajo.
+        muscleGroup: toStr(ej.grupo_muscular) || d.exercises[d.exercises.length - 1]?.muscleGroup || '',
       }],
     }));
     setDiaActivo(null);
@@ -304,19 +314,14 @@ export default function FormularioRutina({ visible, onClose, onGuardado }: Props
                   </TouchableOpacity>
                 </View>
 
-                <View style={styles.chips}>
-                  {GRUPOS.map((g) => (
-                    <Chip
-                      key={g}
-                      activo={dia.muscleGroup === g}
-                      onPress={() => cambiarGrupoDia(iDia, g)}
-                      styles={styles}
-                      pequeno
-                    >
-                      {g}
-                    </Chip>
-                  ))}
-                </View>
+                {/* El grupo muscular ya no se elige por día (un día puede trabajar
+                    2+ grupos): se elige por ejercicio, más abajo. Aquí solo se
+                    resume lo ya registrado. */}
+                {dia.exercises.length > 0 && (
+                  <Text style={styles.diaGruposResumen} numberOfLines={1}>
+                    {diaGruposResumen(dia) || 'Sin grupo asignado'}
+                  </Text>
+                )}
 
                 {dia.exercises.map((ej, iEj) => (
                   <View key={`${ej.name}-${iEj}`} style={styles.ejRow}>
@@ -335,6 +340,39 @@ export default function FormularioRutina({ visible, onClose, onGuardado }: Props
                           etiqueta="Peso" valor={ej.peso} styles={styles} colors={colors}
                           onChange={(v) => editarEjercicio(iDia, iEj, 'peso', v)}
                         />
+                        <TouchableOpacity
+                          onPress={() => {
+                            const nuevaUnidad = ej.unidad === 'lb' ? 'kg' : 'lb';
+                            // Convierte el/los valor(es) de peso ya cargados, no
+                            // solo la etiqueta, para que el número siga
+                            // representando la misma carga real.
+                            editarEjercicio(iDia, iEj, 'peso', convertirListaPeso(ej.peso, ej.unidad || 'kg', nuevaUnidad));
+                            editarEjercicio(iDia, iEj, 'unidad', nuevaUnidad);
+                          }}
+                          style={styles.unidadBtn}
+                          accessibilityLabel="Convertir el peso entre kg y lb"
+                          accessibilityRole="button"
+                        >
+                          <Text style={styles.unidadBtnTxt}>{ej.unidad || 'kg'}</Text>
+                        </TouchableOpacity>
+                      </View>
+                      {!!ej.peso && (
+                        <Text style={styles.equivalenciaTxt}>
+                          ≈ {equivalenciaPeso(ej.peso, ej.unidad || 'kg')} {ej.unidad === 'lb' ? 'kg' : 'lb'}
+                        </Text>
+                      )}
+                      <View style={styles.chips}>
+                        {GRUPOS.map((g) => (
+                          <Chip
+                            key={g}
+                            activo={ej.muscleGroup === g}
+                            onPress={() => editarEjercicio(iDia, iEj, 'muscleGroup', ej.muscleGroup === g ? '' : g)}
+                            styles={styles}
+                            pequeno
+                          >
+                            {g}
+                          </Chip>
+                        ))}
                       </View>
                     </View>
                     <TouchableOpacity
@@ -551,7 +589,7 @@ function make_styles(colors: ReturnType<typeof useColors>, fs = 1) {
       paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border,
     },
     ejNombre: { color: colors.text, fontSize: 13.5 * fs, fontWeight: '600', marginBottom: 6 },
-    ejCampos: { flexDirection: 'row', gap: 8 },
+    ejCampos: { flexDirection: 'row', gap: 8, alignItems: 'flex-end' },
     campoMini:      { flex: 1 },
     campoMiniLabel: { color: colors.textMuted, fontSize: 10.5 * fs, marginBottom: 2 },
     campoMiniInput: {
@@ -559,6 +597,13 @@ function make_styles(colors: ReturnType<typeof useColors>, fs = 1) {
       borderRadius: 9, paddingHorizontal: 9, paddingVertical: 6,
       color: colors.text, fontSize: 13 * fs,
     },
+    unidadBtn: {
+      backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border,
+      borderRadius: 9, paddingHorizontal: 10, paddingVertical: 7,
+    },
+    unidadBtnTxt: { color: colors.accent, fontSize: 12 * fs, fontWeight: '700' },
+    equivalenciaTxt: { color: colors.textMuted, fontSize: 10.5 * fs, marginTop: 4 },
+    diaGruposResumen: { color: colors.textMuted, fontSize: 11.5 * fs, marginTop: -2 },
 
     addEjBtn: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,

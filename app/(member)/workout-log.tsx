@@ -19,6 +19,7 @@ import { toArray } from '../../utils/format';
 import LoadingSpinner from '../../components/ui/LoadingSpinner';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
+import { convertirPeso, repartirPorSerie } from '../../utils/peso';
 import api from '../../services/api';
 
 type Serie = { repeticiones: string; peso: string };
@@ -65,11 +66,14 @@ interface WorkoutsResponse {
 }
 
 const emptySerie = (): Serie => ({ repeticiones: '', peso: '' });
+// El entrenador puede definir reps/peso distintos por serie con una lista
+// separada por comas ("10,8,6" / "60,65,70"); se reparte una por serie en
+// vez de repetir el texto completo en cada fila.
 const seriesFrom = (e: RoutineEx): Serie[] => {
   const n = Math.min(10, Math.max(1, parseInt(String(e.series ?? 3), 10) || 3));
-  const reps = e.reps ? String(e.reps) : '';
-  const peso = e.peso ? String(e.peso) : '';
-  return Array.from({ length: n }, () => ({ repeticiones: reps, peso }));
+  const reps = repartirPorSerie(e.reps, n);
+  const peso = repartirPorSerie(e.peso, n);
+  return Array.from({ length: n }, (_, i) => ({ repeticiones: reps[i], peso: peso[i] }));
 };
 
 // ── Auto-detección del día por la fecha de hoy ──────────────────────────────
@@ -178,8 +182,16 @@ function WorkoutLogScreen() {
     idx === i ? { ...x, series: x.series.length > 1 ? x.series.filter((_, k) => k !== si) : x.series } : x));
   const setSerie = (i: number, si: number, field: keyof Serie, v: string) => setExercises(xs => xs.map((x, idx) =>
     idx === i ? { ...x, series: x.series.map((s, k) => k === si ? { ...s, [field]: v } : s) } : x));
-  const toggleUnit = (i: number) => setExercises(xs => xs.map((x, idx) =>
-    idx === i ? { ...x, unidad: x.unidad === 'lb' ? 'kg' : 'lb' } : x));
+  const toggleUnit = (i: number) => setExercises(xs => xs.map((x, idx) => {
+    if (idx !== i) return x;
+    const nuevaUnidad = x.unidad === 'lb' ? 'kg' : 'lb';
+    // Convierte el peso ya capturado en cada serie, no solo la etiqueta.
+    const series = x.series.map(s => ({
+      ...s,
+      peso: s.peso === '' ? s.peso : String(convertirPeso(parseFloat(s.peso), x.unidad, nuevaUnidad)),
+    }));
+    return { ...x, unidad: nuevaUnidad, series };
+  }));
 
   const volumen = exercises.reduce((acc, ex) =>
     acc + ex.series.reduce((a, s) => a + setVolumen(s, ex.unidad), 0), 0);
@@ -336,9 +348,6 @@ function WorkoutLogScreen() {
                 </View>
               ));
             })())}
-            {selectedDay && exercises.length > 0 && (
-              <Text style={styles.hint}>Tip: en reps o peso puedes poner varios valores con coma (7,7,7 y 10,20,30) para drop-sets.</Text>
-            )}
 
             {selectedDay && (
               <>

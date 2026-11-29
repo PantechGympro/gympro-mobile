@@ -74,6 +74,7 @@ import { estaConectado } from '../../services/offline/connectivity';
 import { encolarAccion } from '../../services/offline/queue';
 import { leerJSON, escribirJSON } from '../../services/offline/storage';
 import ExerciseDetailSheet, { type ExerciseDetail, cacheVideo, cacheImages } from '../../components/routines/ExerciseDetailSheet';
+import { convertirPeso, repartirPorSerie } from '../../utils/peso';
 
 // ── Tipos (mismo contrato que workout-log.tsx) ──────────────────────────────
 interface RoutineEx {
@@ -136,13 +137,8 @@ const normalizarNombreEj = (s: string) => s.trim().toLowerCase();
 type SerieGuardada = { reps: string; peso: string; unidad: string };
 type PreviaPorEjercicio = Record<string, SerieGuardada[]>;
 
-const LB_A_KG = 0.453592;
-const convertirPeso = (valor: number, de: string, a: string): number => {
-  const deLb = (de || 'kg').toLowerCase().startsWith('lb');
-  const aLb  = (a  || 'kg').toLowerCase().startsWith('lb');
-  if (deLb === aLb) return valor;
-  return deLb ? valor * LB_A_KG : valor / LB_A_KG;
-};
+// `convertirPeso` vive ahora en utils/peso.ts (compartida con el resto de
+// las pantallas de peso/kg-lb de la app).
 
 // ── Modelo de la sesión: un ejercicio con sus series, editable libremente ──
 interface SerieUI {
@@ -168,8 +164,13 @@ function construirEjercicios(dia: RoutineDay | null): EjercicioUI[] {
       const n = Math.min(10, Math.max(1, parseInt(String(ex.series ?? 3), 10) || 3));
       const repsObjetivo = ex.reps != null ? String(ex.reps) : '';
       const pesoObjetivo = ex.peso != null ? String(ex.peso) : '';
+      // El entrenador puede definir reps/peso distintos por serie con una
+      // lista separada por comas ("10,8,6" / "60,65,70"); se reparte una
+      // por serie en vez de arrancar las N series con el mismo valor.
+      const repsPorSerie = repartirPorSerie(repsObjetivo, n);
+      const pesoPorSerie = repartirPorSerie(pesoObjetivo, n);
       const series: SerieUI[] = Array.from({ length: n }, (_, idx) => ({
-        idx, reps: repsObjetivo, peso: pesoObjetivo, completada: false,
+        idx, reps: repsPorSerie[idx], peso: pesoPorSerie[idx], completada: false,
       }));
       return {
         exIdx, nombre: ex.nombre, grupo: ex.grupo || dia.grupo, notas: ex.notas,
