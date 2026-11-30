@@ -362,7 +362,7 @@ export default function MembershipScreen() {
                   onPress={() => setSelectedPlan(isSel ? null : plan)}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: isSel }}
-                  accessibilityLabel={`${plan.nombre}, $${plan.precio}, ${plan.duracion_meses} meses`}
+                  accessibilityLabel={`${plan.nombre}, $${plan.precio}, ${plan.etiqueta_duracion ?? `${plan.duracion_meses} meses`}`}
                 >
                   {/* Cinta de promoción, igual que en la web */}
                   {esPromo && (
@@ -393,8 +393,8 @@ export default function MembershipScreen() {
                   <View style={styles.chipDuracion}>
                     <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
                     <Text style={styles.chipDuracionText}>
-                      {plan.duracion_meses} {plan.duracion_meses === 1 ? 'mes' : 'meses'}
-                      {plan.duracion_meses > 1 &&
+                      {plan.etiqueta_duracion ?? `${plan.duracion_meses} ${plan.duracion_meses === 1 ? 'mes' : 'meses'}`}
+                      {(plan.unidad_duracion ?? 'meses') === 'meses' && plan.duracion_meses > 1 &&
                         ` · $${Math.round(plan.precio / plan.duracion_meses)}/mes`}
                     </Text>
                   </View>

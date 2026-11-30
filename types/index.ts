@@ -230,6 +230,14 @@ export interface MembershipPlan {
   nombre:         string;
   precio:         number;
   duracion_meses: number;
+  // Fix 1 (semanal / dia-visita): unidad en la que se interpreta
+  // duracion_meses, y una etiqueta ya formateada lista para mostrar
+  // ("1 dia (visita)", "2 semanas", "3 meses"...) -- ver
+  // TipoMembresia.etiqueta_duracion en el backend, unica fuente de verdad
+  // para el texto. Opcionales por compatibilidad con cualquier otra fuente
+  // de MembershipPlan que no las incluya todavia.
+  unidad_duracion?:  'dias' | 'semanas' | 'meses';
+  etiqueta_duracion?: string;
   ahorro?:        number;
   // Información comercial que define el dueño del gimnasio
   tipo?:            'estandar' | 'promocion';
