@@ -74,12 +74,13 @@ import { estaConectado } from '../../services/offline/connectivity';
 import { encolarAccion } from '../../services/offline/queue';
 import { leerJSON, escribirJSON } from '../../services/offline/storage';
 import ExerciseDetailSheet, { type ExerciseDetail, cacheVideo, cacheImages } from '../../components/routines/ExerciseDetailSheet';
+import { convertirPeso, repartirPorSerie, pesoTotalLista } from '../../utils/peso';
 
 // ── Tipos (mismo contrato que workout-log.tsx) ──────────────────────────────
 interface RoutineEx {
   nombre: string; series?: string | number; reps?: string | number; peso?: string | number;
   grupo?: string; unidad?: string; notas?: string; instrucciones?: string;
-  imagenes?: string[]; video?: string;
+  imagenes?: string[]; video?: string; modoCarga?: string; pesoBarra?: string;
 }
 interface RoutineDay { id: string; dia?: string; grupo?: string; ejercicios: RoutineEx[] }
 interface Routine {
@@ -136,13 +137,8 @@ const normalizarNombreEj = (s: string) => s.trim().toLowerCase();
 type SerieGuardada = { reps: string; peso: string; unidad: string };
 type PreviaPorEjercicio = Record<string, SerieGuardada[]>;
 
-const LB_A_KG = 0.453592;
-const convertirPeso = (valor: number, de: string, a: string): number => {
-  const deLb = (de || 'kg').toLowerCase().startsWith('lb');
-  const aLb  = (a  || 'kg').toLowerCase().startsWith('lb');
-  if (deLb === aLb) return valor;
-  return deLb ? valor * LB_A_KG : valor / LB_A_KG;
-};
+// `convertirPeso` vive ahora en utils/peso.ts (compartida con el resto de
+// las pantallas de peso/kg-lb de la app).
 
 // ── Modelo de la sesión: un ejercicio con sus series, editable libremente ──
 interface SerieUI {
@@ -158,6 +154,7 @@ interface EjercicioUI {
   notasSesion: string;
   imagenes?: string[]; video?: string; unidad: string;
   repsObjetivo: string; pesoObjetivo: string; series: SerieUI[];
+  modoCarga: string; pesoBarra: string;
 }
 
 function construirEjercicios(dia: RoutineDay | null): EjercicioUI[] {
@@ -168,14 +165,20 @@ function construirEjercicios(dia: RoutineDay | null): EjercicioUI[] {
       const n = Math.min(10, Math.max(1, parseInt(String(ex.series ?? 3), 10) || 3));
       const repsObjetivo = ex.reps != null ? String(ex.reps) : '';
       const pesoObjetivo = ex.peso != null ? String(ex.peso) : '';
+      // El entrenador puede definir reps/peso distintos por serie con una
+      // lista separada por comas ("10,8,6" / "60,65,70"); se reparte una
+      // por serie en vez de arrancar las N series con el mismo valor.
+      const repsPorSerie = repartirPorSerie(repsObjetivo, n);
+      const pesoPorSerie = repartirPorSerie(pesoObjetivo, n);
       const series: SerieUI[] = Array.from({ length: n }, (_, idx) => ({
-        idx, reps: repsObjetivo, peso: pesoObjetivo, completada: false,
+        idx, reps: repsPorSerie[idx], peso: pesoPorSerie[idx], completada: false,
       }));
       return {
         exIdx, nombre: ex.nombre, grupo: ex.grupo || dia.grupo, notas: ex.notas,
         instrucciones: ex.instrucciones, notasSesion: '',
         imagenes: ex.imagenes, video: ex.video, unidad: ex.unidad || 'kg',
         repsObjetivo, pesoObjetivo, series,
+        modoCarga: ex.modoCarga || 'total', pesoBarra: ex.pesoBarra || '',
       };
     });
 }
@@ -551,6 +554,7 @@ function StartWorkoutScreen() {
     const porGuardar = ejercicios
       .map((e) => ({
         nombre: e.nombre, grupo: e.grupo, unidad: e.unidad,
+        modoCarga: e.modoCarga || 'total', pesoBarra: e.pesoBarra || '',
         series: e.series.filter((s) => s.completada).map((s) => ({ repeticiones: s.reps, peso: s.peso, unidad: e.unidad })),
       }))
       .filter((e) => e.series.length > 0);
@@ -943,7 +947,9 @@ function StartWorkoutScreen() {
                   <Text style={[styles.serieHeaderTexto, styles.serieHeaderPrevia]}>Previa</Text>
                   <Text style={[styles.serieHeaderTexto, { flex: 1, textAlign: 'center' }]}>Reps</Text>
                   <Text style={styles.serieHeaderTexto}> </Text>
-                  <Text style={[styles.serieHeaderTexto, { flex: 1, textAlign: 'center' }]}>Peso</Text>
+                  <Text style={[styles.serieHeaderTexto, { flex: 1, textAlign: 'center' }]}>
+                    Peso{ej.modoCarga === 'por_lado' ? ', por lado' : ''}
+                  </Text>
                   <Text style={[styles.serieHeaderTexto, { width: 24 }]} />
                 </View>
 
@@ -993,6 +999,16 @@ function StartWorkoutScreen() {
                     </View>
                   );
                 })}
+
+                {ej.modoCarga === 'por_lado' && ej.series.some((s) => s.peso) && (
+                  <Text style={styles.totalPorLadoTxt}>
+                    Total real (2× + barra): {ej.series
+                      .map((s) => s.peso
+                        ? String(Math.round(convertirPeso(parseFloat(pesoTotalLista(s.peso, ej.modoCarga, ej.pesoBarra, ej.unidad)) || 0, ej.unidad, unidadPreferida) * 10) / 10)
+                        : '—')
+                      .join(', ')} {unidadPreferida}
+                  </Text>
+                )}
 
                 <TouchableOpacity style={styles.addSerieBtn} onPress={() => agregarSerie(ej.exIdx)} accessibilityRole="button">
                   <Ionicons name="add" size={16} color={colors.accent} />
@@ -1165,6 +1181,7 @@ function make_styles(colors: any, fs: number) {
     },
     serieX: { fontSize: 13 * fs, color: colors.textMuted },
     serieUnidad: { fontSize: 11 * fs, color: colors.textMuted, width: 24 },
+    totalPorLadoTxt: { color: colors.textMuted, fontSize: 10.5 * fs, marginTop: 4 },
   });
 }
 
