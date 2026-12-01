@@ -3,7 +3,7 @@
  *
  * Ficha completa del negocio y su edición.
  *   GET /api/owner_gym/perfil → datos + tipo_gimnasio_label + tipos_disponibles
- *   PUT /api/owner_gym/perfil → { nombre, email_contacto, telefono, tipo_gimnasio }
+ *   PUT /api/owner_gym/perfil → { nombre, email_contacto, telefono, tipo_gimnasio, direccion }
  *
  * El tipo de establecimiento no es texto libre: se elige del catálogo del SaaS
  * (utils/gym_types.py), del que dependen las etiquetas y los módulos activos.
@@ -112,7 +112,7 @@ export default function GymProfileScreen() {
     }
   };
   const [form, setForm] = useState({
-    nombre: '', email_contacto: '', telefono: '', tipo_gimnasio: '',
+    nombre: '', email_contacto: '', telefono: '', tipo_gimnasio: '', direccion: '',
   });
 
   useEffect(() => {
@@ -122,6 +122,7 @@ export default function GymProfileScreen() {
         email_contacto: toStr(data.email_contacto ?? data.email),
         telefono:       toStr(data.telefono),
         tipo_gimnasio:  toStr(data.tipo_gimnasio, 'gimnasio_tradicional'),
+        direccion:      toStr(data.direccion),
       });
     }
   }, [data]);
@@ -138,6 +139,7 @@ export default function GymProfileScreen() {
         email_contacto: form.email_contacto.trim(),
         telefono:       form.telefono.trim(),
         tipo_gimnasio:  form.tipo_gimnasio,
+        direccion:      form.direccion.trim(),
       });
       setEditando(false);
       refetch();
@@ -256,6 +258,16 @@ export default function GymProfileScreen() {
                 placeholderTextColor={colors.textMuted}
                 keyboardType="phone-pad"
                 accessibilityLabel="Teléfono"
+              />
+
+              <Text style={styles.campoLabel}>Dirección</Text>
+              <TextInput
+                style={styles.campo}
+                value={form.direccion}
+                onChangeText={(v) => setForm((f) => ({ ...f, direccion: v }))}
+                placeholder="Calle, número, colonia, ciudad"
+                placeholderTextColor={colors.textMuted}
+                accessibilityLabel="Dirección"
               />
 
               {/* Tipo: lista cerrada, no texto libre */}
